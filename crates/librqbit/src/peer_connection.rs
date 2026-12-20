@@ -33,6 +33,8 @@ use crate::{
     type_aliases::{BoxAsyncReadVectored, BoxAsyncWrite},
 };
 
+pub(crate) const FIRST_RETRY_DELAY: Duration = Duration::from_secs(2);
+
 pub trait PeerConnectionHandler {
     fn on_connected(&self, _connection_time: Duration) {}
     fn should_send_bitfield(&self) -> bool;

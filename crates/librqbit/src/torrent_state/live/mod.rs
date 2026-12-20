@@ -737,6 +737,30 @@ impl TorrentStateLive {
         Ok(true)
     }
 
+    async fn wait_for_retry(&self, delay: Duration, early: Option<Duration>) -> bool {
+        let Some(early) = early else {
+            tokio::time::sleep(delay).await;
+            return false;
+        };
+        tokio::select! {
+            _ = tokio::time::sleep(delay) => false,
+            _ = async {
+                tokio::time::sleep(early).await;
+                self.shared.tracker_monitor.demand_active(|progress, fetched| {
+                    self.stats.fetched_bytes.load(Ordering::Relaxed) == fetched
+                        && self.get_hns().is_some_and(|hns| !hns.finished() && hns.progress() == progress)
+                }).await;
+            } => true,
+        }
+    }
+
+    pub fn has_pending_downloads(&self) -> bool {
+        self.peers.states.iter().any(|peer| {
+            peer.get_live()
+                .is_some_and(|live| !live.i_am_choked && live.outstanding_requests() > 0)
+        })
+    }
+
     pub fn stats_snapshot(&self) -> StatsSnapshot {
         use Ordering::*;
         let downloaded_bytes = self.stats.downloaded_and_checked_bytes.load(Relaxed);
@@ -770,6 +794,7 @@ impl TorrentStateLive {
     }
 
     pub fn pause(&self) -> anyhow::Result<TorrentStatePaused> {
+        self.shared.tracker_monitor.cancel_discovery();
         self.cancellation_token.cancel();
 
         let mut g = self.lock_write("pause");
@@ -1344,7 +1369,9 @@ impl PeerHandler {
             return Ok(());
         }
 
-        let backoff = pe.value_mut().stats.backoff.next();
+        let stats = &mut pe.value_mut().stats;
+        let backoff = stats.backoff.peek().copied();
+        let early = stats.early_retries.next();
 
         // Prevent deadlocks.
         drop(pe);
@@ -1363,7 +1390,7 @@ impl PeerHandler {
                 format!("[{}][addr={}]wait_for_peer", self.state.shared.id, handle),
                 async move {
                     trace!("waiting to reconnect again");
-                    tokio::time::sleep(dur).await;
+                    let expedited = self.state.wait_for_retry(dur, early).await;
                     trace!("finished waiting");
                     let should_requeue = self
                         .state
@@ -1371,6 +1398,9 @@ impl PeerHandler {
                         .with_peer_mut(handle, "dead_to_queued", |peer| {
                             match peer.get_state() {
                                 PeerState::Dead => {
+                                    if !expedited {
+                                        peer.stats.backoff.next();
+                                    }
                                     peer.set_state(PeerState::Queued, &self.state.peers);
                                     true
                                 }

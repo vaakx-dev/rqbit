@@ -49,7 +49,16 @@ impl PeerCountersAtomic {
     }
 }
 
-fn backoff() -> ExponentialBackoff {
+fn early_retries() -> ExponentialBackoff {
+    ExponentialBuilder::new()
+        .with_min_delay(crate::peer_connection::FIRST_RETRY_DELAY)
+        .with_factor(1.5)
+        .with_jitter()
+        .with_max_times(2)
+        .build()
+}
+
+fn backoff() -> std::iter::Peekable<ExponentialBackoff> {
     ExponentialBuilder::new()
         .with_min_delay(Duration::from_secs(10))
         .with_factor(6.)
@@ -58,12 +67,14 @@ fn backoff() -> ExponentialBackoff {
         .with_total_delay(Some(Duration::from_secs(86400)))
         .without_max_times()
         .build()
+        .peekable()
 }
 
 #[derive(Debug)]
 pub(crate) struct PeerStats {
     pub counters: Arc<PeerCountersAtomic>,
-    pub backoff: ExponentialBackoff,
+    pub backoff: std::iter::Peekable<ExponentialBackoff>,
+    pub early_retries: ExponentialBackoff,
 }
 
 impl Default for PeerStats {
@@ -71,6 +82,7 @@ impl Default for PeerStats {
         Self {
             counters: Arc::new(Default::default()),
             backoff: backoff(),
+            early_retries: early_retries(),
         }
     }
 }
@@ -78,5 +90,6 @@ impl Default for PeerStats {
 impl PeerStats {
     pub fn reset_backoff(&mut self) {
         self.backoff = backoff();
+        self.early_retries = early_retries();
     }
 }

@@ -3294,6 +3294,7 @@ dependencies = [
  "backon",
  "byteorder",
  "futures",
+ "httpdate",
  "itertools 0.15.0",
  "librqbit-bencode",
  "librqbit-buffers",

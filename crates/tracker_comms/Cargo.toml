@@ -13,6 +13,7 @@ readme = "README.md"
 tokio.workspace = true
 anyhow.workspace = true
 futures.workspace = true
+httpdate = "1"
 async-stream.workspace = true
 buffers.workspace = true
 librqbit-core.workspace = true

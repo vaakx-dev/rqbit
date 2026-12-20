@@ -182,6 +182,7 @@ pub struct ManagedTorrentShared {
     pub info_hash: Id20,
     pub(crate) spawner: BlockingSpawner,
     pub trackers: HashSet<url::Url>,
+    pub(crate) tracker_monitor: Arc<tracker_comms::TrackerMonitor>,
     pub peer_id: Id20,
     pub span: tracing::Span,
     pub(crate) options: ManagedTorrentOptions,
@@ -236,6 +237,24 @@ impl ManagedTorrent {
                 .or_else(|| self.shared.magnet_name.clone());
         }
         self.shared.magnet_name.clone()
+    }
+
+    pub fn request_peer_discovery(&self) {
+        self.request_peer_discovery_if_stalled(&self.stats());
+    }
+
+    pub fn request_peer_discovery_if_stalled(&self, sample: &TorrentStats) {
+        let Some(live) = &sample.live else { return };
+        let guard = self.locked.read();
+        if !sample.finished && matches!(guard.state, ManagedTorrentState::Live(_)) {
+            self.shared
+                .tracker_monitor
+                .request_discovery(sample.progress_bytes, live.snapshot.fetched_bytes);
+        }
+    }
+
+    pub fn cancel_peer_discovery(&self) {
+        self.shared.tracker_monitor.cancel_discovery();
     }
 
     pub fn shared(&self) -> &ManagedTorrentShared {

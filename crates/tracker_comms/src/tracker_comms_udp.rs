@@ -264,6 +264,8 @@ impl Drop for TransactionIdGuard<'_> {
     }
 }
 
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 impl UdpTrackerClient {
     pub async fn new(
         cancel_token: CancellationToken,
@@ -313,7 +315,7 @@ impl UdpTrackerClient {
                 }
             };
 
-            trace!(?tid, ?response, ?addr, "received");
+            trace!(?tid, "received tracker response");
 
             let t = self.state.locked.write().transactions.remove(&tid);
             match t {
@@ -365,7 +367,7 @@ impl UdpTrackerClient {
             .await
             .with_context(|| format!("error sending to {addr:?}"))?;
 
-        let response = tokio::time::timeout(Duration::from_secs(10), rx)
+        let response = tokio::time::timeout(REQUEST_TIMEOUT, rx)
             .await
             .context("timeout connecting")?
             .context("sender dead")?;

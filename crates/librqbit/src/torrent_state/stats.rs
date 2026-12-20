@@ -8,6 +8,7 @@ use size_format::SizeFormatterBinary as SF;
 #[derive(Serialize, Default, Debug)]
 pub struct LiveStats {
     pub snapshot: StatsSnapshot,
+    pub tracker_stats: tracker_comms::TrackerStats,
     pub average_piece_download_time: Option<Duration>,
     pub download_speed: Speed,
     pub upload_speed: Speed,
@@ -32,6 +33,7 @@ impl From<&TorrentStateLive> for LiveStats {
         let up_estimator = live.up_speed_estimator();
 
         Self {
+            tracker_stats: live.torrent().tracker_monitor.snapshot(),
             average_piece_download_time: snapshot.average_piece_download_time(),
             snapshot,
             download_speed: down_estimator.mbps().into(),
